@@ -1,0 +1,132 @@
+{
+  "title": "TikTok Recorder Backend",
+  "levels": [
+    {
+      "name": "System Context",
+      "elements": [
+        {
+          "id": "web_user",
+          "type": "person",
+          "label": "Web User",
+          "desc": "Creates watches and manages recordings"
+        },
+        {
+          "id": "mobile_user",
+          "type": "person",
+          "label": "Mobile User",
+          "desc": "Tracks jobs and accesses completed videos"
+        },
+        {
+          "id": "recorder_backend",
+          "type": "system",
+          "label": "Recorder Backend",
+          "desc": "Coordinates TikTok live recording jobs",
+          "children": "Containers"
+        },
+        {
+          "id": "tiktok_system",
+          "type": "external",
+          "label": "TikTok",
+          "desc": "Live metadata and stream source"
+        },
+        {
+          "id": "identity_provider",
+          "type": "external",
+          "label": "Identity Provider",
+          "desc": "Authenticates web and mobile users"
+        },
+        {
+          "id": "payment_provider",
+          "type": "external",
+          "label": "Payment Provider",
+          "desc": "Checkout, signed webhooks and refunds"
+        }
+      ],
+      "relations": [
+        {"from": "web_user", "to": "recorder_backend", "label": "Uses via HTTPS/SSE"},
+        {"from": "mobile_user", "to": "recorder_backend", "label": "Uses via HTTPS/SSE"},
+        {"from": "recorder_backend", "to": "tiktok_system", "label": "Resolves and downloads live streams"},
+        {"from": "recorder_backend", "to": "identity_provider", "label": "Validates identity tokens"},
+        {"from": "recorder_backend", "to": "payment_provider", "label": "Creates checkout and receives signed webhooks"}
+      ]
+    },
+    {
+      "name": "Containers",
+      "elements": [
+        {
+          "id": "api_service",
+          "type": "container",
+          "label": "API Service",
+          "tech": "FastAPI",
+          "desc": "Identity, billing, credits, recording REST and SSE"
+        },
+        {
+          "id": "worker_service",
+          "type": "container",
+          "label": "Recording Worker",
+          "tech": "Celery + FFmpeg",
+          "desc": "Records, remuxes and uploads video"
+        },
+        {
+          "id": "scheduler_service",
+          "type": "container",
+          "label": "Watch Scheduler",
+          "tech": "Celery Beat",
+          "desc": "Schedules due live checks"
+        },
+        {
+          "id": "postgres_db",
+          "type": "database",
+          "label": "Application Database",
+          "tech": "PostgreSQL",
+          "desc": "Users, watches, jobs, artifacts and events"
+        },
+        {
+          "id": "redis_queue",
+          "type": "database",
+          "label": "Queue and Locks",
+          "tech": "Redis",
+          "desc": "Task queue, leases, cache and rate limits"
+        },
+        {
+          "id": "object_storage",
+          "type": "database",
+          "label": "Video Storage",
+          "tech": "S3 or MinIO",
+          "desc": "Private recording artifacts"
+        },
+        {
+          "id": "tiktok_container_external",
+          "type": "external",
+          "label": "TikTok Webcast",
+          "desc": "Room metadata and CDN stream"
+        },
+        {
+          "id": "client_apps",
+          "type": "external",
+          "label": "Web and Mobile Apps",
+          "desc": "API clients"
+        },
+        {
+          "id": "payment_gateway_external",
+          "type": "external",
+          "label": "Payment Gateway",
+          "desc": "Checkout, signed webhooks and refunds"
+        }
+      ],
+      "relations": [
+        {"from": "client_apps", "to": "api_service", "label": "REST JSON and SSE over TLS"},
+        {"from": "api_service", "to": "postgres_db", "label": "Reads and writes state"},
+        {"from": "api_service", "to": "redis_queue", "label": "Enqueues and publishes events"},
+        {"from": "api_service", "to": "object_storage", "label": "Creates presigned URLs"},
+        {"from": "scheduler_service", "to": "postgres_db", "label": "Claims due watches"},
+        {"from": "scheduler_service", "to": "redis_queue", "label": "Enqueues live checks"},
+        {"from": "redis_queue", "to": "worker_service", "label": "Delivers jobs"},
+        {"from": "worker_service", "to": "postgres_db", "label": "Updates status and heartbeat"},
+        {"from": "worker_service", "to": "tiktok_container_external", "label": "Resolves and reads stream"},
+        {"from": "worker_service", "to": "object_storage", "label": "Uploads finalized artifacts"},
+        {"from": "api_service", "to": "payment_gateway_external", "label": "Checkout, webhook and refund"}
+      ]
+    }
+  ]
+}

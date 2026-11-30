@@ -1,0 +1,88 @@
+name: Single_record
+
+on:
+  workflow_dispatch:
+    inputs:
+      username:
+        description: 'TikTok username (khong can @)'
+        required: true
+        default: 'tiktok'
+      mode:
+        description: 'Recording mode (manual | automatic)'
+        required: true
+        default: 'manual'
+      duration:
+        description: 'Thoi luong record (giay). De trong = khong gioi han'
+        required: false
+        default: '300'
+
+jobs:
+  record:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: Print start time
+        run: echo "Workflow started at $(TZ='Asia/Ho_Chi_Minh' date)"
+
+      - name: Install FFmpeg
+        run: sudo apt-get update && sudo apt-get install -y ffmpeg
+
+      - name: Install Python requirements
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r ./src/requirements.txt
+
+      - name: Ensure config JSON files exist
+        env:
+          TIKTOK_COOKIES: ${{ secrets.TIKTOK_COOKIES }}
+        run: |
+          if [ -n "$TIKTOK_COOKIES" ]; then
+            printf '%s' "$TIKTOK_COOKIES" > src/cookies.json
+          else
+            echo "WARNING: secret TIKTOK_COOKIES is empty, running without cookies"
+            echo '{}' > src/cookies.json
+          fi
+          if [ ! -f src/telegram.json ]; then echo '{}' > src/telegram.json; fi
+
+      # Non-blocking: a failed login only logs a warning, recording still runs.
+      - name: Check TikTok login
+        continue-on-error: true
+        env:
+          CHECK_SKIP_LOOKUP: '1'
+        run: python .github/scripts/check_cookies.py
+
+      - name: Prepare output folder
+        run: mkdir -p "$GITHUB_WORKSPACE/output"
+
+      - name: Record live
+        run: |
+          DURATION_ARG=""
+          if [ -n "${{ github.event.inputs.duration }}" ]; then
+            DURATION_ARG="-duration ${{ github.event.inputs.duration }}"
+          fi
+          python ./src/main.py \
+            -user "${{ github.event.inputs.username }}" \
+            -mode "${{ github.event.inputs.mode }}" \
+            -output "$GITHUB_WORKSPACE/output/" \
+            -no-update-check \
+            $DURATION_ARG
+
+      - name: List recorded files (kiem tra dung luong)
+        if: always()
+        run: ls -lh "$GITHUB_WORKSPACE/output/" || echo "No output folder"
+
+      - name: Upload recording
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: recording-${{ github.event.inputs.username }}
+          path: ${{ github.workspace }}/output/
+          if-no-files-found: warn

@@ -1,0 +1,79 @@
+name: YT 2
+
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: '0 0,6,12,18 * * *'
+
+
+jobs:
+  capture_screenshots:
+    runs-on: ubuntu-latest
+    continue-on-error: true
+    timeout-minutes: 350
+    
+    strategy:
+      matrix:
+        usersname:
+          - "usernames1"
+          - "usernames2"
+          - "usernames3"
+          - "usernames4"
+          - "usernames5"
+          - "usernames6"
+          - "usernames7"
+          - "usernames8"
+          - "usernames9"
+    
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+        
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+           python-version: '3.10'
+           
+      - name: Print date and time
+        run: echo "Workflow started at $(TZ='Asia/Ho_Chi_Minh' date)"
+        
+      - name: Install dependencies
+        run: pip install -r ./src/requirements.txt
+
+      - name: Update and upgrade packages
+        run: sudo apt-get update && sudo apt-get upgrade -y
+        
+      - name: Install FFmpeg
+        run: sudo apt-get install -y ffmpeg
+        
+      - name: Ensure config JSON files exist
+        env:
+          TIKTOK_COOKIES: ${{ secrets.TIKTOK_COOKIES }}
+        run: |
+          mkdir -p src
+          if [ -n "$TIKTOK_COOKIES" ]; then
+            printf '%s' "$TIKTOK_COOKIES" > src/cookies.json
+          else
+            echo "WARNING: secret TIKTOK_COOKIES is empty, running without cookies"
+            echo '{}' > src/cookies.json
+          fi
+          if [ ! -f src/telegram.json ]; then echo '{}' > src/telegram.json; fi
+
+      # Non-blocking: a failed login only logs a warning, recording still runs.
+      - name: Check TikTok login
+        continue-on-error: true
+        env:
+          CHECK_SKIP_LOOKUP: '1'
+        run: python .github/scripts/check_cookies.py
+
+      - name: Create user folders
+        run: mkdir -p $GITHUB_WORKSPACE/${{ matrix.usersname }}
+
+      - name: Run Selenium script
+        run: python ./src/main4.py -username ${{ matrix.usersname }}
+      - name: Archive screenshots
+        uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ${{ matrix.usersname }}
+          path: ${{ matrix.usersname }}
