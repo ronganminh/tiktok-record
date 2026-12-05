@@ -1,13 +1,9 @@
 version: 2.1
 
 parameters:
-  shard:
-    type: integer
-    default: 1
-    description: "Shard number to record (1..5)"
   max_runtime_hours:
     type: string
-    default: "0.5"
+    default: "4.5"
     description: "Max runtime in hours (keep <= 4.5 on CircleCI Free 5h job limit)"
   rclone_remote:
     type: string
@@ -16,6 +12,9 @@ parameters:
 
 jobs:
   record-shard:
+    parameters:
+      shard:
+        type: integer
     docker:
       - image: cimg/python:3.11
     resource_class: small
@@ -53,10 +52,10 @@ jobs:
             fi
 
       - run:
-          name: Run TikTok LIVE Recorder (Shard << pipeline.parameters.shard >>)
+          name: Run TikTok LIVE Recorder (Shard << parameters.shard >>)
           no_output_timeout: 30m
           command: |
-            SHARD="<< pipeline.parameters.shard >>"
+            SHARD="<< parameters.shard >>"
             ARGS=(
               "--usernames" "kaggle/shards/shard_${SHARD}.txt"
               "--cookies" "/tmp/cookies.json"
@@ -76,6 +75,9 @@ jobs:
             python3 -u kaggle/kaggle_runner.py "${ARGS[@]}"
 
 workflows:
-  record-workflow:
+  record-all-shards:
     jobs:
-      - record-shard
+      - record-shard:
+          matrix:
+            parameters:
+              shard: [1, 2, 3, 4, 5]
