@@ -1,0 +1,81 @@
+version: 2.1
+
+parameters:
+  shard:
+    type: integer
+    default: 1
+    description: "Shard number to record (1..5)"
+  max_runtime_hours:
+    type: string
+    default: "0.5"
+    description: "Max runtime in hours (keep <= 4.5 on CircleCI Free 5h job limit)"
+  rclone_remote:
+    type: string
+    default: "tiktok:"
+    description: "rclone destination remote (e.g. tiktok:)"
+
+jobs:
+  record-shard:
+    docker:
+      - image: cimg/python:3.11
+    resource_class: small
+    steps:
+      - checkout
+
+      - run:
+          name: Install ffmpeg, rclone, and Python dependencies
+          command: |
+            sudo apt-get -qq update
+            sudo apt-get -qq install -y ffmpeg rclone >/dev/null
+            pip install -q curl_cffi ffmpeg-python requests distro
+            ffmpeg -version | head -n 1
+            rclone version | head -n 1
+
+      - run:
+          name: Load secrets from CircleCI Environment Variables
+          command: |
+            if [ -n "${TIKTOK_COOKIES_B64:-}" ]; then
+              printf '%s' "$TIKTOK_COOKIES_B64" | base64 -d > /tmp/cookies.json
+              echo "Loaded TIKTOK_COOKIES_B64"
+            elif [ -n "${TIKTOK_COOKIES:-}" ]; then
+              printf '%s' "$TIKTOK_COOKIES" > /tmp/cookies.json
+              echo "Loaded TIKTOK_COOKIES"
+            else
+              echo '{}' > /tmp/cookies.json
+              echo "WARN: No TIKTOK_COOKIES env var set"
+            fi
+
+            if [ -n "${RCLONE_CONF_B64:-}" ]; then
+              printf '%s' "$RCLONE_CONF_B64" | base64 -d > /tmp/rclone.conf
+              echo "Loaded RCLONE_CONF_B64"
+            else
+              echo "WARN: No RCLONE_CONF_B64 env var set (videos will stay local)"
+            fi
+
+      - run:
+          name: Run TikTok LIVE Recorder (Shard << pipeline.parameters.shard >>)
+          no_output_timeout: 30m
+          command: |
+            SHARD="<< pipeline.parameters.shard >>"
+            ARGS=(
+              "--usernames" "kaggle/shards/shard_${SHARD}.txt"
+              "--cookies" "/tmp/cookies.json"
+              "--temp-dir" "/tmp/tiktok_rec"
+              "--output-dir" "/tmp/tiktok_fallback"
+              "--quota-root" "/tmp/tiktok_fallback"
+              "--max-output-gb" "5.0"
+              "--max-runtime-hours" "<< pipeline.parameters.max_runtime_hours >>"
+              "--scan-workers" "3"
+              "--scan-interval" "25"
+              "--segment-minutes" "45"
+              "--segment-max-mb" "1200"
+            )
+            if [ -f /tmp/rclone.conf ] && [ -n "<< pipeline.parameters.rclone_remote >>" ]; then
+              ARGS+=("--rclone-remote" "<< pipeline.parameters.rclone_remote >>" "--rclone-conf" "/tmp/rclone.conf")
+            fi
+            python3 -u kaggle/kaggle_runner.py "${ARGS[@]}"
+
+workflows:
+  record-workflow:
+    jobs:
+      - record-shard

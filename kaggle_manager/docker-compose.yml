@@ -1,0 +1,14 @@
+services:
+  tiktok-kaggle-manager:
+    build:
+      context: .
+      dockerfile: kaggle_manager/Dockerfile
+    container_name: tiktok-kaggle-manager
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:18200:8000"
+    volumes:
+      - ./data:/app/data
+      - /home/nduythanh/kaggle_scal_tool/config:/secrets/kaggle:ro
+      - /home/nduythanh/apps/tiktok-live/src/cookies.json:/secrets/cookies.json:ro
+      - /home/nduythanh/.config/rclone/tiktok_upload.conf:/secrets/rclone.conf:ro
